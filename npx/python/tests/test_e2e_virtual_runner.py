@@ -7,7 +7,8 @@ These tests verify:
 4. Multi-turn RLM conversations handle state correctly
 
 Requirements:
-- GEMINI_API_KEY, OPENAI_API_KEY, or ANTHROPIC_API_KEY environment variable must be set
+- The API key for ASYNCREVIEW_TEST_MODEL's provider (GEMINI_API_KEY by default,
+  OPENAI_API_KEY or ANTHROPIC_API_KEY for those providers; none for ollama)
 - Internet connection for GitHub and the selected LLM provider
 - Deno must be installed and in PATH
 """
@@ -17,19 +18,36 @@ import os
 import pytest
 from cli.virtual_runner import VirtualReviewRunner
 
-LLM_API_KEY_VARS = ("GEMINI_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY")
+PROVIDER_KEY_VARS = {
+    "gemini": "GEMINI_API_KEY",
+    "openai": "OPENAI_API_KEY",
+    "anthropic": "ANTHROPIC_API_KEY",
+}
+LOCAL_PROVIDERS = ("ollama", "ollama_chat")
 TEST_MODEL = os.getenv("ASYNCREVIEW_TEST_MODEL", "gemini-2.0-flash-exp")
 
 
-# Require explicit API key for E2E tests
+def _test_model_provider():
+    """Return the LiteLLM provider of TEST_MODEL (bare ``gemini-*`` names are Gemini)."""
+    if TEST_MODEL.startswith("gemini-"):
+        return "gemini"
+    return TEST_MODEL.split("/")[0] if "/" in TEST_MODEL else None
+
+
+# Require the API key of TEST_MODEL's provider for E2E tests
 @pytest.fixture(scope="module")
 def llm_api_key():
-    """Ensure an LLM provider API key is set for E2E tests."""
-    for name in LLM_API_KEY_VARS:
-        key = os.getenv(name)
-        if key:
-            return key
-    pytest.skip("No LLM API key set, skipping E2E tests")
+    """Ensure the API key for TEST_MODEL's provider is set for E2E tests."""
+    provider = _test_model_provider()
+    if provider in LOCAL_PROVIDERS:
+        return None
+    env_var = PROVIDER_KEY_VARS.get(provider)
+    if env_var is None:
+        pytest.skip(f"Unknown provider for {TEST_MODEL}, skipping E2E tests")
+    key = os.getenv(env_var)
+    if not key:
+        pytest.skip(f"{env_var} not set, skipping E2E tests for {TEST_MODEL}")
+    return key
 
 
 @pytest.mark.asyncio
