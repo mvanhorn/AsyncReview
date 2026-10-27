@@ -5,10 +5,16 @@
 import inquirer from 'inquirer';
 import chalk from 'chalk';
 
-const LLM_API_KEY_VARS = ['GEMINI_API_KEY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY'];
+// Environment variable LiteLLM reads for each provider whose key we can check.
+const PROVIDER_KEY_VARS: Record<string, string> = {
+    gemini: 'GEMINI_API_KEY',
+    openai: 'OPENAI_API_KEY',
+    anthropic: 'ANTHROPIC_API_KEY',
+};
 
-function usesLocalProvider(model?: string): boolean {
-    return !!model && (model.startsWith('ollama/') || model.startsWith('ollama_chat/'));
+function usesGemini(model?: string): boolean {
+    // No model means the default Gemini model.
+    return !model || model.startsWith('gemini-') || model.startsWith('gemini/');
 }
 
 export async function getApiKey(cliApiKey?: string, model?: string): Promise<string | undefined> {
@@ -17,20 +23,28 @@ export async function getApiKey(cliApiKey?: string, model?: string): Promise<str
         return cliApiKey;
     }
 
-    // 2. Check provider-specific environment variables used by LiteLLM
-    if (LLM_API_KEY_VARS.some((name) => process.env[name])) {
+    // 2. A prompted key is only ever passed on as GEMINI_API_KEY, so only Gemini
+    //    models can use it. Other providers read their own variable through LiteLLM
+    //    (and local ones such as ollama need none), so they are never prompted.
+    if (!usesGemini(model)) {
+        const provider = model!.split('/')[0];
+        const keyVar = PROVIDER_KEY_VARS[provider];
+        if (keyVar && !process.env[keyVar]) {
+            console.log(chalk.yellow(`\n⚠️  ${keyVar} is not set; ${model} will likely fail to authenticate.\n`));
+        }
         return undefined;
     }
 
-    if (usesLocalProvider(model)) {
+    if (process.env.GEMINI_API_KEY) {
         return undefined;
     }
 
     // 3. No API key found - prompt user
-    console.log(chalk.yellow('\n⚠️  No LLM API key found.\n'));
+    console.log(chalk.yellow('\n⚠️  No Gemini API key found.\n'));
     console.log(chalk.dim('You can set it via:'));
-    console.log(chalk.dim('  • --api <key> flag for Gemini'));
-    console.log(chalk.dim('  • GEMINI_API_KEY, OPENAI_API_KEY, or ANTHROPIC_API_KEY environment variable\n'));
+    console.log(chalk.dim('  • --api <key> flag'));
+    console.log(chalk.dim('  • GEMINI_API_KEY environment variable'));
+    console.log(chalk.dim('  • or pick another provider with --model (e.g. openai/gpt-4o with OPENAI_API_KEY)\n'));
 
     const answers = await inquirer.prompt([
         {
